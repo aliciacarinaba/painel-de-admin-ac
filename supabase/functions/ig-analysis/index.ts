@@ -3,7 +3,7 @@
 // Só corre quando se carrega em "Atualizar" no painel (muitas chamadas à API).
 // Mantém o "Verify JWT" ligado (é chamada pelo painel com sessão iniciada).
 // ============================================================
-import { ig, sb, json, corsHeaders, GRAPH, contaValida, tokenDe, idDe, type Conta } from "../_shared/ig.ts";
+import { ig, sb, json, corsHeaders, temSessao, GRAPH, contaValida, tokenDe, idDe, type Conta } from "../_shared/ig.ts";
 
 const DAY = 86400;
 const MEDIA_FIELDS = "id,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,caption";
@@ -32,6 +32,7 @@ async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Prom
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (!(await temSessao(req))) return json({ error: "não autorizado" }, 401);
   const body = await req.json().catch(() => ({}));
   const conta = contaValida(body?.conta);
   const id = idDe(conta);

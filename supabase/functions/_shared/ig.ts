@@ -28,6 +28,14 @@ export const corsHeaders = {
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+// Só quem iniciou sessão no painel (a chave pública do site, por si só, não chega)
+export async function temSessao(req: Request): Promise<boolean> {
+  const tok = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!tok) return false;
+  const { data, error } = await sb.auth.getUser(tok);
+  return !error && !!data?.user;
+}
+
 // Chamada à Graph API (POST ou GET)
 export async function ig(path: string, opts: { method?: string; body?: unknown } = {}, conta: Conta = "alicia") {
   const res = await fetch(`${GRAPH}${path}`, {

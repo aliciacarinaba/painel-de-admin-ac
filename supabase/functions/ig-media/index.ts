@@ -5,12 +5,13 @@
 // mesmo que já não estejam entre os mais recentes.
 // Mantém o "Verify JWT" ligado (é chamada pelo painel com sessão iniciada).
 // ============================================================
-import { ig, json, corsHeaders, contaValida, tokenDe, idDe } from "../_shared/ig.ts";
+import { ig, json, corsHeaders, temSessao, contaValida, tokenDe, idDe } from "../_shared/ig.ts";
 
 const FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (!(await temSessao(req))) return json({ error: "não autorizado" }, 401);
   const body = await req.json().catch(() => ({}));
   const conta = contaValida(body?.conta);
   if (!tokenDe(conta) || !idDe(conta)) return json({ posts: [], error: "Instagram não configurado" });
