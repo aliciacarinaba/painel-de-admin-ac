@@ -2,7 +2,7 @@
 // ig-insights: métricas para o dashboard (seguidores, novos seguidores/dia, alcance/dia).
 // Chamada pelo painel (com o utilizador autenticado), por isso mantém o "Verify JWT" ligado.
 // ============================================================
-import { env, ig, json, corsHeaders } from "../_shared/ig.ts";
+import { env, ig, json, corsHeaders, temSessao } from "../_shared/ig.ts";
 
 const DAYS = 15;        // gráficos diários
 const REACH_DAYS = 30;  // cartão de alcance total
@@ -13,6 +13,7 @@ const series = (resp: any) =>
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (!(await temSessao(req))) return json({ error: "não autorizado" }, 401);
   if (!env("IG_ACCESS_TOKEN") || !env("IG_ACCOUNT_ID")) return json({ error: "Instagram não configurado" });
 
   const until = Math.floor(Date.now() / 1000);
