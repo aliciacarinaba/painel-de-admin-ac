@@ -155,7 +155,10 @@ const EMPRESAS = {
   belshop: { nome: 'Belshop' },
 };
 // Área onde está cada ecrã: o Início geral, ou uma das empresas
-const areaOf = (route) => (route === 'home' ? 'home' : EMPRESAS[route] ? route : route === 'areas' ? state.empresa : 'alicia');
+const areaOf = (route) => (route === 'home' ? 'home' : EMPRESAS[route] ? route : route === 'areas' || route === 'instagram' ? state.empresa : 'alicia');
+// Conta do Instagram que está a ser vista
+const igConta = () => (state.empresa === 'belshop' ? 'belshop' : 'alicia');
+const IG_PERFIL = { alicia: '@aliciacarinaba', belshop: '@belshop.pt' };
 function showArea(area) {
   $$('.nav-item[data-area]').forEach((b) => { b.hidden = !b.dataset.area.split(' ').includes(area); });
   $('#area-name').textContent = area === 'home' ? 'Admin' : EMPRESAS[area].nome;
@@ -1122,9 +1125,9 @@ async function renderGeneral() {
     } catch { return 0; }
   };
   const [leads, autos, dms, pars] = await Promise.all([
-    safeCount('ig_leads'),
-    safeCount('ig_automations', (q) => q.eq('active', true)),
-    safeCount('ig_deliveries', (q) => q.eq('status', 'ok').gte('ts', since)),
+    safeCount('ig_leads', (q) => q.eq('conta', 'alicia')),
+    safeCount('ig_automations', (q) => q.eq('conta', 'alicia').eq('active', true)),
+    safeCount('ig_deliveries', (q) => q.eq('conta', 'alicia').eq('status', 'ok').gte('ts', since)),
     parCount(),
   ]);
   if (state.route !== 'alicia' || !$('#n-leads')) return;
@@ -2174,7 +2177,7 @@ async function savePartner() {
 // ---------- Instagram ----------
 function renderInstagram() {
   $('#view').innerHTML = `
-    <div class="page-head"><h1>📸 Automação do Instagram</h1><p class="muted">Métricas e automações de direct.</p></div>
+    <div class="page-head"><h1>📸 Automação do Instagram</h1><p class="muted">Métricas e automações de direct de ${IG_PERFIL[igConta()]}.</p></div>
     <div class="tabs">
       <button class="tab" data-tab="metrics">Métricas</button>
       <button class="tab" data-tab="automations">Automações</button>
@@ -2326,7 +2329,7 @@ async function fillThumbs(box, list) {
   if (!sb || !ids.length) return;
   let map = {};
   try {
-    const r = await sb.functions.invoke('ig-media', { body: { ids } });
+    const r = await sb.functions.invoke('ig-media', { body: { ids, conta: igConta() } });
     (r.data?.posts || []).forEach((p) => { map[p.id] = p; });
   } catch { return; }
   $$('.thumb[data-m]', box).forEach((el) => {
@@ -2352,16 +2355,17 @@ function cleanMotivo(m) {
 
 async function loadHealth() {
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const conta = igConta();
   const [ok, erro, fila, leads, novos] = await Promise.all([
-    safeCount('ig_deliveries', (q) => q.eq('status', 'ok').gte('ts', since)),
-    safeCount('ig_deliveries', (q) => q.eq('status', 'erro').gte('ts', since)),
-    safeCount('ig_send_queue', (q) => q.in('status', ['pendente', 'expirado']).gte('created_at', since)),
-    safeCount('ig_leads'),
-    safeCount('ig_leads', (q) => q.gte('created_at', since)),
+    safeCount('ig_deliveries', (q) => q.eq('conta', conta).eq('status', 'ok').gte('ts', since)),
+    safeCount('ig_deliveries', (q) => q.eq('conta', conta).eq('status', 'erro').gte('ts', since)),
+    safeCount('ig_send_queue', (q) => q.eq('conta', conta).in('status', ['pendente', 'expirado']).gte('created_at', since)),
+    safeCount('ig_leads', (q) => q.eq('conta', conta)),
+    safeCount('ig_leads', (q) => q.eq('conta', conta).gte('created_at', since)),
   ]);
   let motivos = [];
   if (sb && erro) {
-    try { const { data } = await sb.from('ig_deliveries').select('motivo').eq('status', 'erro').gte('ts', since).limit(1000); motivos = data || []; } catch { /* sem motivos */ }
+    try { const { data } = await sb.from('ig_deliveries').select('motivo').eq('conta', conta).eq('status', 'erro').gte('ts', since).limit(1000); motivos = data || []; } catch { /* sem motivos */ }
   }
   const m = {}; motivos.forEach((r) => { const k = cleanMotivo(r.motivo); m[k] = (m[k] || 0) + 1; });
   const topMotivos = Object.entries(m).map(([t, n]) => ({ t, n })).sort((a, b) => b.n - a.n).slice(0, 3);
@@ -2410,7 +2414,7 @@ async function renderAutomations() {
   $('#new-auto').addEventListener('click', () => openEditor(null));
 
   let list = [];
-  if (sb) { try { const { data } = await sb.from('ig_automations').select('*').order('updated_at', { ascending: false }); list = data || []; } catch {} }
+  if (sb) { try { const { data } = await sb.from('ig_automations').select('*').eq('conta', igConta()).order('updated_at', { ascending: false }); list = data || []; } catch {} }
   if (state.igTab !== 'automations' || state.route !== 'instagram') return;
   drawHealth(list);
   const box = $('#auto-list');
@@ -2478,7 +2482,7 @@ async function loadLeads() {
   if (!sb) return [];
   const all = [];
   for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await sb.from('ig_leads_view').select('*').order('updated_at', { ascending: false }).range(from, from + 999);
+    const { data, error } = await sb.from('ig_leads_view').select('*').eq('conta', igConta()).order('updated_at', { ascending: false }).range(from, from + 999);
     if (error) throw error;
     all.push(...(data || []));
     if (!data || data.length < 1000) break;
@@ -2650,14 +2654,16 @@ const anLabel = () => (AN.period === 'all' ? 'Tudo' : `${AN.period} dias`);
 
 async function renderMetrics() {
   $('#ig-body').innerHTML = '<div class="card muted">A carregar métricas...</div>';
-  AN.leads = await safeCount('ig_leads');
+  const conta = igConta();
+  if (AN.conta !== conta) Object.assign(AN, { conta, data: null, updated: null });
+  AN.leads = await safeCount('ig_leads', (q) => q.eq('conta', conta));
   if (sb) {
     try {
-      const { data } = await sb.from('ig_analysis').select('data,updated_at').eq('id', 'main').maybeSingle();
-      if (data) { AN.data = data.data; AN.updated = data.updated_at; }
+      const { data } = await sb.from('ig_analysis').select('data,updated_at').eq('id', conta === 'alicia' ? 'main' : conta).maybeSingle();
+      if (data && AN.conta === conta) { AN.data = data.data; AN.updated = data.updated_at; }
     } catch (e) { console.error(e); }
   }
-  if (state.route !== 'instagram' || state.igTab !== 'metrics') return;
+  if (state.route !== 'instagram' || state.igTab !== 'metrics' || igConta() !== conta) return;
   drawAnalysis();
 }
 
@@ -2666,11 +2672,12 @@ async function runAnalysis() {
   if (!sb) return toast('Liga o Instagram e o Supabase para atualizar a análise.', true);
   if (AN.loading) return;
   AN.loading = true; drawAnalysis();
+  const conta = igConta();
   try {
-    const r = await sb.functions.invoke('ig-analysis');
+    const r = await sb.functions.invoke('ig-analysis', { body: { conta } });
     const err = r.error?.message || r.data?.error;
     if (err) throw new Error(err);
-    AN.data = r.data.data; AN.updated = r.data.updated_at;
+    if (AN.conta === conta) { AN.data = r.data.data; AN.updated = r.data.updated_at; }
     toast('Análise atualizada.');
   } catch (e) { console.error(e); toast('Não foi possível atualizar a análise. Tenta outra vez daqui a pouco.', true); }
   AN.loading = false;
@@ -2820,6 +2827,7 @@ function buildFlow(d) {
 }
 
 async function openEditor(automation) {
+  if (mediaConta !== igConta()) { mediaConta = igConta(); posts = null; assets = null; } // posts e ficheiros são de cada conta
   draft = automation ? draftFromAutomation(automation) : newDraft();
   dirty = false;
   $('#editor').hidden = false;
@@ -2835,16 +2843,17 @@ function closeEditor(force) {
   if (state.route === 'instagram' && state.igTab === 'automations') renderAutomations();
 }
 
+let mediaConta = 'alicia';
 async function loadPosts() {
   if (posts !== null) return;
   posts = [];
-  if (sb) { try { const r = await sb.functions.invoke('ig-media'); posts = r.data?.posts || []; } catch {} }
+  if (sb) { try { const r = await sb.functions.invoke('ig-media', { body: { conta: mediaConta } }); posts = r.data?.posts || []; } catch {} }
   if (draft) renderPostsBox();
 }
 async function loadAssets() {
   if (assets !== null) return;
   assets = [];
-  if (sb) { try { const { data } = await sb.from('ig_assets').select('id,nome,tipo').order('created_at', { ascending: false }); assets = data || []; } catch {} }
+  if (sb) { try { const { data } = await sb.from('ig_assets').select('id,nome,tipo').eq('conta', mediaConta).order('created_at', { ascending: false }); assets = data || []; } catch {} }
   if (draft) renderAssetsBox();
 }
 
@@ -3141,7 +3150,7 @@ async function saveDraft() {
     flow: buildFlow(d), asset_ids: d.assetIds, updated_at: new Date().toISOString(),
   };
   try {
-    const q = d.id ? sb.from('ig_automations').update(row).eq('id', d.id) : sb.from('ig_automations').insert(row);
+    const q = d.id ? sb.from('ig_automations').update(row).eq('id', d.id) : sb.from('ig_automations').insert({ ...row, conta: mediaConta });
     const { error } = await q;
     if (error) throw error;
     dirty = false; toast('Automação guardada.'); closeEditor(true);

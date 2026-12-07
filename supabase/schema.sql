@@ -356,3 +356,33 @@ update empresa_areas as t set descricao = d.descricao, updated_at = now()
     ('Atendimento ao Cliente', 'Apoia os clientes antes e depois da compra. Esclarece dúvidas, informa sobre encomendas e acompanha pedidos e reclamações até à resolução.')
   ) as d(nome, descricao)
   where t.nome = d.nome and t.descricao = '';
+
+-- ---------- 12) INSTAGRAM POR MARCA ----------
+-- Separa o Instagram por marca. Tudo o que já existe fica como "alicia".
+alter table ig_automations add column if not exists conta text not null default 'alicia' check (conta in ('alicia','belshop'));
+alter table ig_leads add column if not exists conta text not null default 'alicia' check (conta in ('alicia','belshop'));
+alter table ig_deliveries add column if not exists conta text not null default 'alicia' check (conta in ('alicia','belshop'));
+alter table ig_send_queue add column if not exists conta text not null default 'alicia' check (conta in ('alicia','belshop'));
+alter table ig_scheduled add column if not exists conta text not null default 'alicia' check (conta in ('alicia','belshop'));
+alter table ig_assets add column if not exists conta text not null default 'alicia' check (conta in ('alicia','belshop'));
+insert into ig_send_budget (id) values ('private_reply:belshop') on conflict (id) do nothing;
+create or replace view ig_leads_view with (security_invoker = true) as
+select
+  l.ig_user_id, l.username, l.last_source, l.last_keyword, l.automation_id, l.flow_step,
+  l.link_sent, l.expecting, l.tags, l.email, l.telefone, l.created_at, l.updated_at,
+  a.nome as automacao_nome,
+  coalesce(d.total, 0) as interacoes,
+  coalesce(d.ok, 0)    as envios_ok,
+  coalesce(d.erros, 0) as envios_erro,
+  l.conta
+from ig_leads l
+left join ig_automations a on a.id = l.automation_id
+left join (
+  select ig_user_id,
+         count(*) as total,
+         count(*) filter (where status = 'ok') as ok,
+         count(*) filter (where status = 'erro') as erros
+  from ig_deliveries
+  group by ig_user_id
+) d on d.ig_user_id = l.ig_user_id;
+
